@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard Inteligente de Insumos Pizza</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{
+      --bg:#f4f7fb; --card:#ffffff; --ink:#0f172a; --muted:#64748b;
+      --brand:#0b5f3a; --brand2:#22c55e; --navy:#0b1730;
+      --red:#dc2626; --yellow:#d97706; --green:#16a34a; --blue:#2563eb;
+      --line:#e2e8f0; --soft:#eef7f0;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+    header{background:linear-gradient(135deg,var(--navy),#104b35);color:#fff;padding:22px 28px}
+    header h1{margin:0;font-size:26px}
+    header p{margin:6px 0 0;color:#dbeafe}
+    .wrap{padding:22px;max-width:1500px;margin:auto}
+    .grid{display:grid;gap:16px}
+    .kpis{grid-template-columns:repeat(5,minmax(160px,1fr))}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 8px 22px rgba(15,23,42,.06)}
+    .kpi .label{font-size:13px;color:var(--muted);font-weight:700}
+    .kpi .value{font-size:28px;font-weight:900;margin-top:6px}
+    .toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+    button,.btn{border:0;border-radius:12px;padding:11px 14px;font-weight:800;cursor:pointer;background:var(--brand);color:white}
+    button.secondary{background:#e2e8f0;color:#0f172a}
+    button.danger{background:var(--red)}
+    input,select{border:1px solid var(--line);border-radius:12px;padding:10px;background:white;min-height:40px}
+    input[type=file]{padding:8px}
+    nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+    nav button{background:white;color:#0f172a;border:1px solid var(--line)}
+    nav button.active{background:var(--brand);color:white}
+    .tab{display:none}.tab.active{display:block}
+    table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+    th{background:#0b1730;color:white;text-align:left;padding:10px;position:sticky;top:0;z-index:1}
+    td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+    tr:hover td{background:#f8fafc}
+    .tablebox{max-height:540px;overflow:auto;border-radius:14px;border:1px solid var(--line)}
+    .pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 9px;font-weight:800;font-size:12px}
+    .ok{background:#dcfce7;color:#166534}.warn{background:#fef3c7;color:#92400e}.crit{background:#fee2e2;color:#991b1b}.over{background:#dbeafe;color:#1e40af}
+    .two{grid-template-columns:1.1fr .9fr}
+    .three{grid-template-columns:repeat(3,1fr)}
+    .hint{color:var(--muted);font-size:13px;line-height:1.45}
+    .section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+    .section-title h2{margin:0;font-size:20px}
+    .drop{border:2px dashed #9ca3af;border-radius:18px;padding:18px;background:#fff}
+    .editable td input,.editable td select{width:100%}
+    .mini{font-size:12px;color:var(--muted)}
+    .right{text-align:right}
+    .totalrow td{font-weight:900;background:#f1f5f9}
+    @media(max-width:1000px){.kpis,.two,.three{grid-template-columns:1fr} .wrap{padding:12px}}
+  </style>
+</head>
+<body>
+<header>
+  <h1>Dashboard Inteligente de Insumos Pizza</h1>
+  <p>Consumo real, forecast, recetas, cobertura, pedido sugerido y riesgo de quiebre a 2 semanas.</p>
+</header>
+
+<div class="wrap">
+  <div class="card drop">
+    <div class="section-title">
+      <div>
+        <h2>1) Cargar planillas Excel</h2>
+        <div class="hint">Puedes cargar una o varias planillas: stock SAP, recetas/factores, forecast/programa, consumos, OC y políticas. El sistema intenta detectar las hojas automáticamente.</div>
+      </div>
+      <button onclick="procesarTodo()">Aplicar / Actualizar</button>
+    </div>
+    <div class="toolbar">
+      <label class="btn">Seleccionar Excel<input id="fileInput" type="file" accept=".xlsx,.xls,.csv" multiple style="display:none"></label>
+      <button class="secondary" onclick="cargarDemo()">Cargar demo</button>
+      <span id="fileStatus" class="hint">Sin archivos cargados.</span>
+    </div>
+  </div>
+
+  <nav>
+    <button class="active" onclick="showTab('general',this)">Dashboard general</button>
+    <button onclick="showTab('calc',this)">Calculador de pizzas</button>
+    <button onclick="showTab('sim',this)">Simulador de compra</button>
+    <button onclick="showTab('riesgo',this)">Riesgo 2 semanas</button>
+    <button onclick="showTab('consumos',this)">Consumos y costos</button>
+    <button onclick="showTab('config',this)">Políticas / Datos</button>
+  </nav>
+
+  <section id="general" class="tab active">
+    <div class="grid kpis">
+      <div class="card kpi"><div class="label">Insumos críticos</div><div class="value" id="kCrit">0</div></div>
+      <div class="card kpi"><div class="label">Compra sugerida</div><div class="value" id="kCompra">$0</div></div>
+      <div class="card kpi"><div class="label">Riesgo quiebre 2 sem.</div><div class="value" id="kQuiebre">0</div></div>
+      <div class="card kpi"><div class="label">Cobertura promedio</div><div class="value" id="kCob">0 días</div></div>
+      <div class="card kpi"><div class="label">Costo consumo mes</div><div class="value" id="kCostoMes">$0</div></div>
+    </div>
+    <div class="grid two" style="margin-top:16px">
+      <div class="card">
+        <div class="section-title"><h2>Resumen por insumo</h2><input id="searchGeneral" placeholder="Buscar insumo..." oninput="renderGeneral()"></div>
+        <div class="tablebox"><table id="tablaGeneral"></table></div>
+      </div>
+      <div class="card">
+        <h2>Compra sugerida por insumo</h2>
+        <canvas id="chartCompra" height="230"></canvas>
+        <p class="hint">La sugerencia considera necesidad de producción, stock útil, OC por llegar y stock de seguridad.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="calc" class="tab">
+    <div class="grid two">
+      <div class="card">
+        <div class="section-title">
+          <h2>Calculador intuitivo de pizzas</h2>
+          <button onclick="addProgramaRow()">+ Agregar pizza</button>
+        </div>
+        <p class="hint">Ingresa las cajas/pizzas programadas por semana. El sistema multiplica por los factores de receta y suma la necesidad por insumo.</p>
+        <div class="tablebox" style="max-height:360px"><table id="tablaPrograma" class="editable"></table></div>
+        <div class="toolbar" style="margin-top:12px">
+          <button onclick="calcularNecesidades()">Calcular insumos</button>
+          <button class="secondary" onclick="limpiarPrograma()">Limpiar</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Necesidad calculada por insumo</h2>
+        <div class="tablebox" style="max-height:420px"><table id="tablaNecesidad"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sim" class="tab">
+    <div class="grid two">
+      <div class="card">
+        <h2>Simulador: “si compro X, ¿cuánta cobertura tengo?”</h2>
+        <div class="toolbar">
+          <select id="simInsumo"></select>
+          <input id="simKg" type="number" placeholder="Kg a comprar" value="150">
+          <input id="simConsumo" type="number" placeholder="Consumo semanal manual opcional">
+          <button onclick="simularCompra()">Simular</button>
+        </div>
+        <div id="simResultado"></div>
+      </div>
+      <div class="card">
+        <h2>Lectura operacional</h2>
+        <p class="hint">
+          Este simulador sirve para probar compras antes de cerrar la OC. Ejemplo:
+          si compras 150 kg hoy, te indica cobertura al día siguiente, si quedas corto en 2 semanas
+          y si estás sobrestockeando según la política definida.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section id="riesgo" class="tab">
+    <div class="card">
+      <h2>Riesgo de quiebre próximas 2 semanas</h2>
+      <div class="tablebox"><table id="tablaRiesgo"></table></div>
+    </div>
+  </section>
+
+  <section id="consumos" class="tab">
+    <div class="grid two">
+      <div class="card">
+        <h2>Consumo semanal / mensual y costos</h2>
+        <div class="tablebox"><table id="tablaConsumos"></table></div>
+      </div>
+      <div class="card">
+        <h2>Top costos por insumo</h2>
+        <canvas id="chartCostos" height="230"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <section id="config" class="tab">
+    <div class="grid three">
+      <div class="card"><h2>Stock detectado</h2><div class="tablebox"><table id="tablaStock"></table></div></div>
+      <div class="card"><h2>Recetas / factores</h2><div class="tablebox"><table id="tablaRecetas"></table></div></div>
+      <div class="card"><h2>Políticas</h2><div class="tablebox"><table id="tablaPoliticas"></table></div></div>
+    </div>
+  </section>
+</div>
+
+<script>
+let rawRows = [], sheetsLoaded = [];
+let stock = [], recetas = [], programa = [], politicas = [], oc = [], consumos = [], necesidades = [], resumen = [];
+let chartCompra, chartCostos;
+
+const norm = s => String(s??"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
+const money = n => "$" + Math.round(Number(n||0)).toLocaleString("es-CL");
+const kg = n => Number(n||0).toLocaleString("es-CL",{maximumFractionDigits:1}) + " kg";
+const num = n => Number(n||0);
+const get = (r, names) => {
+  for (const name of names) {
+    const key = Object.keys(r).find(k => norm(k) === norm(name) || norm(k).includes(norm(name)));
+    if (key && r[key] !== undefined && r[key] !== "") return r[key];
+  }
+  return "";
+};
+const statusPill = estado => {
+  if(estado==="Crítico") return '<span class="pill crit">🔴 Crítico</span>';
+  if(estado==="Riesgo") return '<span class="pill warn">🟡 Riesgo</span>';
+  if(estado==="Sobrestock") return '<span class="pill over">🔵 Sobrestock</span>';
+  return '<span class="pill ok">🟢 Bien</span>';
+};
+
+document.getElementById("fileInput").addEventListener("change", async (e)=>{
+  rawRows=[]; sheetsLoaded=[];
+  for(const file of e.target.files){
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf,{type:"array", cellDates:true});
+    wb.SheetNames.forEach(sn=>{
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:""});
+      rows.forEach(r=> rawRows.push({...r, __sheet:sn, __file:file.name}));
+      sheetsLoaded.push(`${file.name} / ${sn} (${rows.length})`);
+    });
+  }
+  document.getElementById("fileStatus").textContent = `${e.target.files.length} archivo(s), ${sheetsLoaded.length} hoja(s) cargadas.`;
+});
+
+function procesarTodo(){
+  detectarDatos();
+  if(programa.length===0) addProgramaRow();
+  calcularNecesidades();
+  renderAll();
+}
+
+function detectarDatos(){
+  stock=[]; recetas=[]; politicas=[]; oc=[]; consumos=[];
+  for(const r of rawRows){
+    const keys = Object.keys(r).map(norm).join(" | ");
+    const sheet = norm(r.__sheet);
+
+    const codigo = get(r,["codigo material","codigo","cod material","material"]);
+    const insumo = get(r,["insumo","descripcion material","descripcion","material","producto"]);
+    const stockVal = num(get(r,["stock disp","stock disponible","stock final","stock","cantidad disponible"]));
+    const factor = num(get(r,["factor","% participacion","participacion","kg/caja"]));
+    const pizza = get(r,["pizza","producto terminado","producto","descripcion pt"]);
+    const precio = num(get(r,["precio","costo","valor","precio unitario"]));
+    const lead = num(get(r,["lead time","leadtime","lt"]));
+    const cobertura = num(get(r,["cobertura","politica","dias cobertura","cobertura dias"]));
+    const ocKg = num(get(r,["oc","por entregar","cantidad oc","compra","compras"]));
+    const consumo = num(get(r,["consumo real","consumo","salida","kg consumo"]));
+    const fecha = get(r,["fecha","mes","semana","fecha contabilizacion"]);
+
+    if((sheet.includes("receta") || keys.includes("factor") || keys.includes("participacion")) && factor && insumo){
+      recetas.push({pizza:String(pizza||r.__sheet), codigo, insumo:String(insumo), factor});
+    }
+    if((sheet.includes("politica") || keys.includes("lead") || keys.includes("cobertura")) && insumo){
+      politicas.push({codigo, insumo:String(insumo), leadTime:lead||1, coberturaObjetivo:cobertura||14, stockSeguridad:num(get(r,["stock seguridad","seguridad"]))||0, compraMinima:num(get(r,["compra minima","mínima"]))||0});
+    }
+    if((stockVal || keys.includes("stock")) && insumo){
+      stock.push({codigo, insumo:String(insumo), stock:stockVal, precio, diasRestantes:num(get(r,["dias restantes","días restantes"]))||999, lote:get(r,["lote"])});
+    }
+    if((sheet.includes("oc") || keys.includes("por entregar") || keys.includes("fecha llegada")) && ocKg && insumo){
+      oc.push({codigo, insumo:String(insumo), cantidad:ocKg, fecha:get(r,["fecha llegada","entrega","fecha"])});
+    }
+    if((sheet.includes("consumo") || keys.includes("consumo real") || keys.includes("merma")) && consumo && insumo){
+      consumos.push({codigo, insumo:String(insumo), fecha, consumo, precio});
+    }
+  }
+  consolidarBasicos();
+}
+
+function consolidarBasicos(){
+  const map = new Map();
+  stock.forEach(s=>{
+    const key = s.codigo || s.insumo;
+    if(!map.has(key)) map.set(key,{codigo:s.codigo, insumo:s.insumo, stock:0, precio:s.precio||0, diasRestantes:s.diasRestantes});
+    const m=map.get(key); m.stock+=num(s.stock); if(s.precio) m.precio=s.precio; m.diasRestantes=Math.min(m.diasRestantes||999,s.diasRestantes||999);
+  });
+  stock=[...map.values()];
+}
+
+function addProgramaRow(){
+  const opts = [...new Set(recetas.map(r=>r.pizza).filter(Boolean))];
+  programa.push({pizza:opts[0]||"", s1:0, s2:0});
+  renderPrograma();
+}
+
+function renderPrograma(){
+  const opts = [...new Set(recetas.map(r=>r.pizza).filter(Boolean))];
+  const html = `<tr><th>Pizza</th><th>Semana 1</th><th>Semana 2</th><th></th></tr>` + programa.map((p,i)=>`
+    <tr>
+      <td><select onchange="programa[${i}].pizza=this.value">${opts.map(o=>`<option ${o===p.pizza?'selected':''}>${o}</option>`).join("")}<option ${!opts.includes(p.pizza)?'selected':''}>${p.pizza||"Sin receta"}</option></select></td>
+      <td><input type="number" value="${p.s1}" onchange="programa[${i}].s1=num(this.value)"></td>
+      <td><input type="number" value="${p.s2}" onchange="programa[${i}].s2=num(this.value)"></td>
+      <td><button class="danger" onclick="programa.splice(${i},1);renderPrograma();calcularNecesidades()">X</button></td>
+    </tr>`).join("");
+  document.getElementById("tablaPrograma").innerHTML=html;
+}
+
+function limpiarPrograma(){ programa=[]; addProgramaRow(); calcularNecesidades(); }
+
+function calcularNecesidades(){
+  const map = new Map();
+  programa.forEach(p=>{
+    recetas.filter(r=>r.pizza===p.pizza).forEach(r=>{
+      const key = r.codigo || r.insumo;
+      if(!map.has(key)) map.set(key,{codigo:r.codigo, insumo:r.insumo, s1:0, s2:0});
+      const m=map.get(key);
+      m.s1 += num(p.s1)*num(r.factor);
+      m.s2 += num(p.s2)*num(r.factor);
+    });
+  });
+  necesidades=[...map.values()].map(x=>({...x,total:x.s1+x.s2}));
+  renderAll();
+}
+
+function buildResumen(){
+  const stockMap = new Map(stock.map(s=>[s.codigo||s.insumo,s]));
+  const polMap = new Map(politicas.map(p=>[p.codigo||p.insumo,p]));
+  const ocMap = new Map();
+  oc.forEach(o=>{ const k=o.codigo||o.insumo; ocMap.set(k,(ocMap.get(k)||0)+num(o.cantidad)); });
+  const consMap = new Map();
+  consumos.forEach(c=>{ const k=c.codigo||c.insumo; consMap.set(k,(consMap.get(k)||0)+num(c.consumo)); });
+
+  const keys = new Set([...stockMap.keys(),...necesidades.map(n=>n.codigo||n.insumo),...recetas.map(r=>r.codigo||r.insumo)]);
+  resumen=[...keys].map(k=>{
+    const s=stockMap.get(k)||{}; const p=polMap.get(k)||{}; const n=necesidades.find(x=>(x.codigo||x.insumo)===k)||{};
+    const consumoSem = n.total ? n.total/2 : (consMap.get(k)||0)/4 || 0;
+    const consumoDia = consumoSem/7;
+    const disponible = num(s.stock)+num(ocMap.get(k));
+    const stockSeg = p.stockSeguridad || consumoDia*num(p.coberturaObjetivo||7);
+    const pedido = Math.max(0, num(n.total)+stockSeg-disponible);
+    const coberturaDias = consumoDia ? disponible/consumoDia : 999;
+    let estado = "Bien";
+    if(disponible < num(n.s1)) estado="Crítico";
+    else if(disponible < num(n.total)) estado="Riesgo";
+    else if(coberturaDias > num(p.coberturaObjetivo||21)*1.7) estado="Sobrestock";
+    return {key:k, codigo:s.codigo||n.codigo||"", insumo:s.insumo||n.insumo||k, stock:num(s.stock), oc:num(ocMap.get(k)), necesidad1:num(n.s1), necesidad2:num(n.s2), necesidadTotal:num(n.total), disponible, pedido, coberturaDias, estado, precio:num(s.precio), costoPedido:pedido*num(s.precio), diasRestantes:s.diasRestantes||"", politica:p.coberturaObjetivo||""};
+  });
+}
+
+function renderAll(){
+  buildResumen();
+  renderPrograma(); renderGeneral(); renderNecesidad(); renderRiesgo(); renderDatos(); renderConsumos(); renderSimSelect(); renderKpis(); renderCharts();
+}
+
+function renderGeneral(){
+  const q=norm(document.getElementById("searchGeneral")?.value||"");
+  const rows=resumen.filter(r=>norm(r.insumo).includes(q)||norm(r.codigo).includes(q));
+  document.getElementById("tablaGeneral").innerHTML = `<tr><th>Insumo</th><th>Stock</th><th>OC</th><th>Necesidad 2 sem.</th><th>Disponible</th><th>Cobertura</th><th>Pedido sugerido</th><th>Costo</th><th>Estado</th></tr>`+
+    rows.map(r=>`<tr><td><b>${r.insumo}</b><br><span class="mini">${r.codigo}</span></td><td class="right">${kg(r.stock)}</td><td class="right">${kg(r.oc)}</td><td class="right">${kg(r.necesidadTotal)}</td><td class="right">${kg(r.disponible)}</td><td class="right">${r.coberturaDias>900?"-":Math.round(r.coberturaDias)+" días"}</td><td class="right"><b>${kg(r.pedido)}</b></td><td class="right">${money(r.costoPedido)}</td><td>${statusPill(r.estado)}</td></tr>`).join("");
+}
+
+function renderNecesidad(){
+  document.getElementById("tablaNecesidad").innerHTML = `<tr><th>Insumo</th><th>Semana 1</th><th>Semana 2</th><th>Total</th></tr>`+
+    necesidades.map(n=>`<tr><td>${n.insumo}</td><td class="right">${kg(n.s1)}</td><td class="right">${kg(n.s2)}</td><td class="right"><b>${kg(n.total)}</b></td></tr>`).join("");
+}
+
+function renderRiesgo(){
+  const rows=[...resumen].sort((a,b)=>({Crítico:0,Riesgo:1,Bien:2,Sobrestock:3}[a.estado]-{Crítico:0,Riesgo:1,Bien:2,Sobrestock:3}[b.estado]));
+  document.getElementById("tablaRiesgo").innerHTML = `<tr><th>Insumo</th><th>Semana 1</th><th>Semana 2 acumulada</th><th>Disponible</th><th>Faltante</th><th>Acción recomendada</th><th>Estado</th></tr>`+
+    rows.map(r=>{
+      const falt=Math.max(0,r.necesidadTotal-r.disponible);
+      const accion=falt>0?`Pedir mínimo ${kg(falt)} + seguridad`: r.estado==="Sobrestock"?"Revisar vencimiento / no comprar":"Mantener";
+      return `<tr><td><b>${r.insumo}</b></td><td>${r.disponible>=r.necesidad1?'🟢 OK':'🔴 Corto'}</td><td>${r.disponible>=r.necesidadTotal?'🟢 OK':'🟡/🔴 Riesgo'}</td><td class="right">${kg(r.disponible)}</td><td class="right">${kg(falt)}</td><td>${accion}</td><td>${statusPill(r.estado)}</td></tr>`;
+    }).join("");
+}
+
+function renderDatos(){
+  document.getElementById("tablaStock").innerHTML = `<tr><th>Insumo</th><th>Stock</th><th>Precio</th><th>Días restantes</th></tr>` + stock.slice(0,300).map(s=>`<tr><td>${s.insumo}</td><td class="right">${kg(s.stock)}</td><td class="right">${money(s.precio)}</td><td>${s.diasRestantes}</td></tr>`).join("");
+  document.getElementById("tablaRecetas").innerHTML = `<tr><th>Pizza</th><th>Insumo</th><th>Factor</th></tr>` + recetas.slice(0,300).map(r=>`<tr><td>${r.pizza}</td><td>${r.insumo}</td><td class="right">${num(r.factor).toLocaleString("es-CL",{maximumFractionDigits:6})}</td></tr>`).join("");
+  document.getElementById("tablaPoliticas").innerHTML = `<tr><th>Insumo</th><th>Lead time</th><th>Cobertura objetivo</th><th>Compra mínima</th></tr>` + politicas.slice(0,300).map(p=>`<tr><td>${p.insumo}</td><td>${p.leadTime}</td><td>${p.coberturaObjetivo} días</td><td>${kg(p.compraMinima)}</td></tr>`).join("");
+}
+
+function renderConsumos(){
+  const map=new Map();
+  consumos.forEach(c=>{
+    const k=c.insumo; if(!map.has(k)) map.set(k,{insumo:k,consumo:0,costo:0});
+    const m=map.get(k); m.consumo+=num(c.consumo); m.costo+=num(c.consumo)*num(c.precio);
+  });
+  const rows=[...map.values()].sort((a,b)=>b.costo-a.costo);
+  document.getElementById("tablaConsumos").innerHTML = `<tr><th>Insumo</th><th>Consumo histórico detectado</th><th>Costo asociado</th></tr>`+
+    rows.map(r=>`<tr><td>${r.insumo}</td><td class="right">${kg(r.consumo)}</td><td class="right">${money(r.costo)}</td></tr>`).join("");
+}
+
+function renderKpis(){
+  const crit=resumen.filter(r=>r.estado==="Crítico").length;
+  const q=resumen.filter(r=>r.estado==="Crítico"||r.estado==="Riesgo").length;
+  const compra=resumen.reduce((a,r)=>a+r.costoPedido,0);
+  const cob=resumen.filter(r=>r.coberturaDias<900).reduce((a,r,i,arr)=>a+r.coberturaDias/arr.length,0);
+  const costoMes=consumos.reduce((a,c)=>a+num(c.consumo)*num(c.precio),0);
+  document.getElementById("kCrit").textContent=crit;
+  document.getElementById("kQuiebre").textContent=q;
+  document.getElementById("kCompra").textContent=money(compra);
+  document.getElementById("kCob").textContent=Math.round(cob||0)+" días";
+  document.getElementById("kCostoMes").textContent=money(costoMes);
+}
+
+function renderCharts(){
+  const top=[...resumen].sort((a,b)=>b.pedido-a.pedido).slice(0,10);
+  if(chartCompra) chartCompra.destroy();
+  chartCompra=new Chart(document.getElementById("chartCompra"),{type:"bar",data:{labels:top.map(x=>x.insumo.slice(0,18)),datasets:[{label:"Kg a pedir",data:top.map(x=>x.pedido)}]},options:{responsive:true,plugins:{legend:{display:false}}}});
+  const map=new Map();
+  consumos.forEach(c=>{ const k=c.insumo; map.set(k,(map.get(k)||0)+num(c.consumo)*num(c.precio)); });
+  const rows=[...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,10);
+  if(chartCostos) chartCostos.destroy();
+  chartCostos=new Chart(document.getElementById("chartCostos"),{type:"bar",data:{labels:rows.map(x=>x[0].slice(0,18)),datasets:[{label:"Costo",data:rows.map(x=>x[1])}]},options:{responsive:true,plugins:{legend:{display:false}}}});
+}
+
+function renderSimSelect(){
+  const sel=document.getElementById("simInsumo");
+  if(!sel) return;
+  sel.innerHTML=resumen.map(r=>`<option value="${r.key}">${r.insumo}</option>`).join("");
+}
+
+function simularCompra(){
+  const k=document.getElementById("simInsumo").value;
+  const compra=num(document.getElementById("simKg").value);
+  const manual=num(document.getElementById("simConsumo").value);
+  const r=resumen.find(x=>x.key===k);
+  if(!r) return;
+  const consumoSem=manual || (r.necesidadTotal?r.necesidadTotal/2:0);
+  const consumoDia=consumoSem/7;
+  const dispHoy=r.stock+r.oc;
+  const dispManana=dispHoy+compra-consumoDia;
+  const disp2Sem=dispHoy+compra-(consumoSem*2);
+  const cob=consumoDia?dispManana/consumoDia:999;
+  const estado=disp2Sem<0?"Crítico":cob<7?"Riesgo":cob>30?"Sobrestock":"Bien";
+  document.getElementById("simResultado").innerHTML=`
+    <div class="grid three" style="margin-top:14px">
+      <div class="card kpi"><div class="label">Disponible mañana</div><div class="value">${kg(dispManana)}</div></div>
+      <div class="card kpi"><div class="label">Cobertura post compra</div><div class="value">${cob>900?"-":Math.round(cob)+" días"}</div></div>
+      <div class="card kpi"><div class="label">Saldo a 2 semanas</div><div class="value">${kg(disp2Sem)}</div></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>${statusPill(estado)} ${r.insumo}</h2>
+      <p class="hint">Compra simulada: <b>${kg(compra)}</b>. Consumo semanal usado: <b>${kg(consumoSem)}</b>.</p>
+      <p><b>Recomendación:</b> ${estado==="Crítico"?"La compra no alcanza para 2 semanas. Debes subir el pedido o adelantar OC.":estado==="Sobrestock"?"La compra deja cobertura alta. Revisar vida útil antes de comprar.":"La compra se ve razonable según cobertura y necesidad."}</p>
+    </div>`;
+}
+
+function showTab(id,btn){
+  document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+  btn.classList.add("active");
+}
+
+function cargarDemo(){
+  recetas=[
+    {pizza:"Pizza Española",insumo:"Chorizo Español Pizza",codigo:"17009060",factor:0.1427},
+    {pizza:"Pizza Napolitana",insumo:"Jamón Corte Pluma Pizza",codigo:"17009070",factor:0.1631},
+    {pizza:"Pizza Española",insumo:"Aceitunas Negras Pizza",codigo:"17009009",factor:0.02},
+    {pizza:"Pizza Napolitana",insumo:"Queso Mozzarella Pizza",codigo:"17000010",factor:0.22}
+  ];
+  stock=[
+    {codigo:"17009060",insumo:"Chorizo Español Pizza",stock:42,precio:3200,diasRestantes:44},
+    {codigo:"17009070",insumo:"Jamón Corte Pluma Pizza",stock:87,precio:6500,diasRestantes:30},
+    {codigo:"17009009",insumo:"Aceitunas Negras Pizza",stock:654,precio:2600,diasRestantes:103},
+    {codigo:"17000010",insumo:"Queso Mozzarella Pizza",stock:5200,precio:4100,diasRestantes:60}
+  ];
+  oc=[{codigo:"17009060",insumo:"Chorizo Español Pizza",cantidad:150},{codigo:"17009070",insumo:"Jamón Corte Pluma Pizza",cantidad:250}];
+  politicas=[
+    {codigo:"17009060",insumo:"Chorizo Español Pizza",leadTime:1,coberturaObjetivo:7,stockSeguridad:80,compraMinima:100},
+    {codigo:"17009070",insumo:"Jamón Corte Pluma Pizza",leadTime:7,coberturaObjetivo:14,stockSeguridad:100,compraMinima:250},
+    {codigo:"17009009",insumo:"Aceitunas Negras Pizza",leadTime:15,coberturaObjetivo:30,stockSeguridad:100,compraMinima:100}
+  ];
+  consumos=[
+    {insumo:"Chorizo Español Pizza",consumo:610,precio:3200},{insumo:"Jamón Corte Pluma Pizza",consumo:1272,precio:6500},{insumo:"Aceitunas Negras Pizza",consumo:312,precio:2600}
+  ];
+  programa=[{pizza:"Pizza Española",s1:1000,s2:800},{pizza:"Pizza Napolitana",s1:700,s2:1200}];
+  document.getElementById("fileStatus").textContent="Demo cargada.";
+  calcularNecesidades();
+}
+
+cargarDemo();
+</script>
+</body>
+</html>
